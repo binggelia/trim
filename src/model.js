@@ -1,5 +1,5 @@
 // ============================================================
-// Trim v0.75c – Shared model
+// Trim v0.80c – Shared model
 // Lean Information framework (c) Ron Hyams / leaninformation.com
 // CC BY-ND 4.0 – attribute names and pairings are used verbatim.
 // Loaded by content script, service worker (importScripts) and popup.
@@ -134,7 +134,7 @@ var TRIM_I18N = {
     weekly: 'Wöchentlich',
     daily: 'Täglich',
     score: 'Score',
-    prioHint: 'Bewerte Kritikalität, Effizienz und Kadenz dieses Flags.',
+    prioHint: 'Wenn sich nichts ändert: Was ist der realistische schlimmste Fall?',
     notePh: 'Erkläre die Verbesserungsvorschläge und die Priorisierung; ergänze bei Bedarf weitere Hinweise.',
     save: 'Session speichern', expJson: 'JSON', expPng: 'Bild',
     needMark: 'Noch keine Markierung gesetzt.',
@@ -172,7 +172,7 @@ var TRIM_I18N = {
     helpPair: 'Attributpaar – ein Paar aus Verschwendung → Lean Information, z. B. Falsch → Richtig.',
     helpSuggestion: 'Verbesserungsvorschlag – eine konkrete Verbesserung innerhalb des gewählten Paars, z. B. Authentisch.',
     helpString: 'Attributstring – das Attributpaar plus die ausgewählten Verbesserungsvorschläge.',
-    helpPriority: 'Priorität – in v0.75c wird ein Score aus Kritikalität, Effizienz und Kadenz gebildet. Berücksichtigt werden Dringlichkeit, Schweregrad, eingesparte Zeit, Anzahl Betroffene und Erstellungshäufigkeit.',
+    helpPriority: 'Priorität – BTS aus Schweregrad, Dringlichkeit und Zeitverlust. VTS-Entwurf ergänzt Aufwand, Reichweite und Nutzungshäufigkeit. Andon: Rot, Amber, Grün; Aufwand beeinflusst nur die Bearbeitungsreihenfolge.',
     helpComment: 'Kommentar – zusätzliche Erläuterung zu einem Flag.',
     helpMyFlags: 'Meine Flags – alle Flags der Sitzung, nach Priorität sortiert. Anklicken zum Bearbeiten.'
   },
@@ -210,7 +210,7 @@ var TRIM_I18N = {
     weekly: 'Weekly',
     daily: 'Daily',
     score: 'Score',
-    prioHint: 'Rate this flag by Criticality, Efficiency and Cadence.',
+    prioHint: 'If nothing changes, what is the realistic worst case?',
     notePh: 'Explain your improvement suggestion(s) and flag prioritization, e.g. benefit to others: time, money or reduced risk, process, audience, timeliness.',
     save: 'Save session', expJson: 'JSON', expPng: 'Image',
     needMark: 'No marking has been drawn yet.',
@@ -248,7 +248,7 @@ var TRIM_I18N = {
     helpPair: 'Attribute Pair – one Wasteful → Lean Information pair, e.g. Incorrect → Correct.',
     helpSuggestion: 'Improvement Suggestion – a concrete improvement within the selected pair, e.g. Authentic.',
     helpString: 'Attribute String – the attribute pair plus the selected improvement suggestions.',
-    helpPriority: 'Priority – v0.75c calculates a score from Criticality, Efficiency and Cadence using urgency, severity, minutes saved, audience size and creation frequency.',
+    helpPriority: 'Priority – BTS uses Severity, Urgency and Delay. VTS draft adds Effort, Reach and Frequency. Andon: Red, Amber, Green; Effort changes fix order only.',
     helpComment: 'Comment – additional input for a flag.',
     helpMyFlags: 'My Flags – all flags in the session, sorted by priority. Click one to edit it.'
   }
@@ -257,3 +257,63 @@ var TRIM_I18N = {
 function trimLangFrom(code) {
   return (code && code.toLowerCase().indexOf('de') === 0) ? 'de' : 'en';
 }
+
+/* Trim TPS v1.0, locked workbook 2026-12-03. Pure scoring functions. */
+var TRIM_TPS_CONFIG = Object.freeze({version:'v1.0-2026-12-03', reachScale:'Team', riskWeight:0.65, efficiencyWeight:0.35, redThreshold:80, amberThreshold:61, highReachThreshold:1000, reviewThresholdHours:10000});
+function trimTpsBand(x) { return Number.isInteger(x) && x>=1 && x<=5; }
+function trimTpsReach(n, scale) {
+  if (!Number.isSafeInteger(n) || n<1) return null;
+  var bounds=scale==='Enterprise'?[1,10,100,1000,10000]:[1,2,20,50,100];
+  return bounds.filter(function(b){return n>=b;}).length;
+}
+function trimTpsRate(s,u,d,r,f) {
+  if (![s,u,d].every(trimTpsBand)) return null;
+  var extended=r!==undefined || f!==undefined;
+  if (extended && ![r,f].every(trimTpsBand)) return null;
+  var risk=(s+u)/2, efficiency=extended?(d+r+f)/3:d;
+  // Exact integer arithmetic for the fixed 65/35 weighting; half up as Excel.
+  var numerator=extended?25*(39*(s+u)+14*(d+r+f)-120):25*(13*(s+u)+14*d-40);
+  var denominator=extended?120:40;
+  var score=Math.floor((2*numerator+denominator)/(2*denominator));
+  var andon=s===5 || (score>=80 && s>=4)?'RED':s===4 || score>=61?'AMBER':'GREEN';
+  var reason=s===5?'critical_severity':andon==='RED'?'red_threshold':s===4 && score<61?'defect_floor':score>=61?'amber_threshold':'below_threshold';
+  return {score:score,risk:risk,efficiency:efficiency,andon:andon,classification:s>=4?'Defect':'Waste',reason:reason,deadline_business_days:andon==='RED'?2:andon==='AMBER'?5:null};
+}
+function trimTpsDue(raised, days) {
+  if (!days || !raised) return null;
+  var d=new Date(raised); if (!Number.isFinite(d.getTime())) return null;
+  while(days>0){d.setDate(d.getDate()+1);if(d.getDay()!==0 && d.getDay()!==6)days--;}
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function trimTpsEvaluate(x,scale) {
+  x=x||{};scale=scale||TRIM_TPS_CONFIG.reachScale;
+  var b=trimTpsRate(x.severity,x.urgency,x.delay);
+  var r=trimTpsReach(x.reachPeople,scale); if(r===null && trimTpsBand(x.reachBand))r=x.reachBand;
+  var reach=Number.isSafeInteger(x.reachPeople)&&x.reachPeople>0?x.reachPeople:trimTpsBand(r)?(scale==='Enterprise'?[3,30,300,3000,10000]:[1,10,35,75,100])[r-1]:null;
+  var v=b && trimTpsBand(x.effort) && trimTpsBand(r) && trimTpsBand(x.frequency)?trimTpsRate(x.severity,x.urgency,x.delay,r,x.frequency):null;
+  var high=reach!==null && reach>=1000;
+  var exact=typeof x.exactDelayMinutes==='number' && Number.isFinite(x.exactDelayMinutes) && x.exactDelayMinutes>=0;
+  var readers=typeof x.readerShare==='number' && Number.isFinite(x.readerShare) && x.readerShare>=0 && x.readerShare<=100;
+  var evidence=typeof x.evidence==='string' && !!x.evidence.trim();
+  var gross=null, effort=v?[40,22,10,3,0.5][x.effort-1]:10;
+  if(v && (!high || (exact && readers && evidence && Number.isSafeInteger(x.reachPeople) && x.reachPeople>=1000))) {
+    gross=(exact?x.exactDelayMinutes/60:[0.125,0.375,0.75,1.5,2.5][x.delay-1])*reach*(readers?x.readerShare/100:1)*[1,4,12,52,250][x.frequency-1];
+    if(!Number.isFinite(gross))gross=null;
+  }
+  // BTS is the flagger's assessment. VTS is explicitly a draft, not a reviewed result.
+  // Never downgrade the BTS colour on the basis of an unreviewed draft.
+  var rank={GREEN:1,AMBER:2,RED:3};
+  var useDraft=!!(b && v && rank[v.andon]>=rank[b.andon]);
+  var active=useDraft?v:b;
+  var partialCritical=!b && x.severity===5;
+  var order=active?active.andon==='GREEN'?(gross===null?null:gross/effort):active.score/effort:null;
+  return {model:'TPS-v1.0',settings_version:TRIM_TPS_CONFIG.version,settings:{risk_weight:0.65,efficiency_weight:0.35,red_threshold:80,amber_threshold:61,red_severity_cap:true,reach_scale:scale},bts:b,vts_draft:v,active_andon:active?active.andon:partialCritical?'RED':null,active_score:active?active.score:null,active_mode:useDraft?'VTS_DRAFT':b?'BTS':null,reach_band:r,reach_estimate_people:reach,high_reach:high,high_reach_inputs_complete:!high||(exact&&readers&&evidence&&Number.isSafeInteger(x.reachPeople)&&x.reachPeople>=1000),gross_hours_per_year_estimate:gross,effort_hours_estimate:effort,second_review_required:!!(gross!==null && gross>10000),fix_order_preview:order,bts_due_date: b?trimTpsDue(x.raisedAt,b.deadline_business_days):partialCritical?trimTpsDue(x.raisedAt,2):null};
+}
+function trimTpsCompare(a,b){
+  var rank={RED:3,AMBER:2,GREEN:1};
+  var ar=rank[a.active_andon]||0,br=rank[b.active_andon]||0;
+  if(ar!==br)return br-ar;
+  if(a.fix_order_preview!==b.fix_order_preview){if(a.fix_order_preview===null)return 1;if(b.fix_order_preview===null)return -1;return b.fix_order_preview-a.fix_order_preview;}
+  return (b.active_score===null?-1:b.active_score)-(a.active_score===null?-1:a.active_score);
+}
+if(typeof module!=='undefined' && module.exports) module.exports={rate:trimTpsRate,reach:trimTpsReach,evaluate:trimTpsEvaluate,compare:trimTpsCompare,due:trimTpsDue};

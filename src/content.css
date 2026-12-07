@@ -630,3 +630,18 @@ textarea:focus { outline: 0; border-color: var(--focus); box-shadow: 0 0 0 3px r
   color: var(--ink-2);
   font-size: 12px;
 }
+
+/* 0.80c: keyboard-first TPS card */
+.trim-ui .priority-wrap {display:block; max-height: min(48vh, 540px); overflow:auto;}
+.trim-ui .tps-field {display:grid;grid-template-columns:minmax(90px,1fr) minmax(100px,1.2fr);gap:5px;margin:5px 0;align-items:center;}
+.trim-ui .tps-field input,.trim-ui .tps-field select {width:100%;min-width:0;box-sizing:border-box;font:inherit;}
+.trim-ui .tps-anchor {grid-column:1/-1;color:#536171;font-size:11px;line-height:1.35;}
+.trim-ui .tps-badge {font-weight:700;padding:6px 8px;border:1px solid #c3ccd5;border-radius:4px;margin:7px 0;font-size:12px;}
+.trim-ui [data-andon="RED"] {background:#fde3e3;color:#961c1c;border-color:#b52929;}
+.trim-ui [data-andon="AMBER"] {background:#fff0c8;color:#6e4700;border-color:#c58a16;}
+.trim-ui [data-andon="GREEN"] {background:#e1f4e7;color:#155b35;border-color:#378455;}
+.trim-ui .tps-alert,.trim-ui .tps-note {font-size:11px;line-height:1.4;margin:5px 0;}
+.trim-ui .tps-alert {font-weight:600;color:#961c1c;}
+.trim-ui .tps-details {border-top:1px solid #c3ccd5;margin-top:8px;padding-top:6px;}
+.trim-ui .tps-details summary {cursor:pointer;font-weight:600;}
+.trim-ui .row-meta[data-andon] {padding:2px 4px;border-radius:3px;font-size:11px;white-space:normal;}

@@ -1,5 +1,5 @@
 // ============================================================
-// Trim v0.75c – Background Service Worker
+// Trim v0.80c – Background Service Worker
 // Owns: keyboard command, context menu, tab capture, local storage.
 // No network access anywhere in this version.
 // ============================================================
@@ -17,7 +17,7 @@ chrome.runtime.onInstalled.addListener(function () {
       contexts: ['page', 'selection', 'image']
     });
   });
-  console.log('[Trim] v0.75c installed – local only, no backend.');
+  console.log('[Trim] v0.80c installed – local only, no backend.');
 });
 
 // Do not rely on the optional `tab` argument of chrome.commands.onCommand.

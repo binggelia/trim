@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Trim – Lean Information Capture",
-  "version": "0.75.3",
-  "description": "Capture a screenshot, flag wasteful information spots, classify each with Wasteful → Lean attributes, prioritize improvements, search Vocabulary & Help, and store Feedback on Trim locally. Works fully offline.",
+  "version": "0.80.3",
+  "description": "Trim: local Lean Information capture, Base Trim Score, VTS draft and Andon priority.",
   "permissions": [
     "activeTab",
     "scripting",
@@ -61,5 +61,5 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "version_name": "0.75c"
+  "version_name": "0.80c"
 }

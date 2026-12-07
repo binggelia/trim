@@ -1,5 +1,5 @@
 // ============================================================
-// Trim v0.75c - Content Script
+// Trim v0.80c - Content Script
 // Screenshot markup + Lean Information classification cockpit.
 // One shadow root isolates the entire UI from the host page.
 // ============================================================
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var TRIM_BUILD = '0.75c-20261007-feedback-help';
+  var TRIM_BUILD = '0.80c-tps-v1';
   if (window.__TRIM_V07_BUILD__ === TRIM_BUILD) return;
   window.__TRIM_V07_BUILD__ = TRIM_BUILD;
   window.__TRIM_V07__ = true;
@@ -141,7 +141,7 @@
 
   chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     if (msg.type === 'TRIM_PING') {
-      sendResponse({ ok: true, version: '0.75c' });
+      sendResponse({ ok: true, version: '0.80c' });
       return true;
     }
     if (msg.type === 'TRIM_PREPARE') {
@@ -386,11 +386,11 @@
     if (lang === 'de') {
       return 'Lean Information Framework © Ron Hyams &amp; Andreas Binggeli · ' +
         '<a href="https://lean.clarus.news" target="_blank" rel="noopener noreferrer">lean.clarus.news</a> · CC BY-ND 4.0 ' +
-        '<span>v0.75c · nur lokal</span>';
+        '<span>v0.80c · nur lokal</span>';
     }
     return 'Lean Information framework © Ron Hyams &amp; Andreas Binggeli · ' +
       '<a href="https://lean.clarus.news" target="_blank" rel="noopener noreferrer">lean.clarus.news</a> · CC BY-ND 4.0 ' +
-      '<span>v0.75c · local only</span>';
+      '<span>v0.80c · local only</span>';
   }
 
   function vocabularyEntries() {
@@ -506,7 +506,7 @@
       items.unshift({
         id: Date.now(),
         created_at: new Date().toISOString(),
-        version: '0.75c',
+        version: '0.80c',
         language: lang,
         text: value
       });
@@ -614,14 +614,9 @@
       suggestions: [],
       priority: null,
       priorityPosition: null,
-      priorityMetrics: {
-        urgencyDays: null,
-        severity: null,
-        minutesSaved: null,
-        audienceSize: null,
-        creationFrequency: null,
-        score: null
-      },
+      priorityMetrics: { severity:null, urgency:null, delay:null, effort:null,
+        reachBand:null, reachPeople:null, frequency:null, exactDelayMinutes:null,
+        readerShare:null, evidence:null, score:null, raisedAt:new Date().toISOString(), expanded:false },
       note: '',
       text: text || ''
     };
@@ -682,29 +677,12 @@
     return m.priorityPosition ? m.priorityPosition.important + m.priorityPosition.urgent : -1;
   }
 
-  function currentMetricScore(m) {
-    if (!m || !m.priorityMetrics) return -Infinity;
-    updatePriorityScore(m);
-    return typeof m.priorityMetrics.score === 'number'
-      ? m.priorityMetrics.score
-      : -Infinity;
-  }
-
   function sortedMarks() {
-    return S.marks.slice().sort(function (a, b) {
-      var ma = currentMetricScore(a);
-      var mb = currentMetricScore(b);
-      if (ma !== mb) return mb - ma;
-
-      var pa = priorityRank(a.priority);
-      var pb = priorityRank(b.priority);
-      if (pa !== pb) return pa - pb;
-      var sa = priorityScore(a), sb = priorityScore(b);
-      if (sa !== sb) return sb - sa;
-      return a.n - b.n;
+    return S.marks.slice().sort(function(a,b){
+      updatePriorityScore(a);updatePriorityScore(b);
+      return trimTpsCompare(a.priorityMetrics.result,b.priorityMetrics.result) || a.n-b.n;
     });
   }
-
   function removeMark(n) {
     S.marks = S.marks.filter(function (m) { return m.n !== n; });
     if (S.sel === n) S.sel = null;
@@ -833,11 +811,11 @@
 
       var meta = document.createElement('span');
       meta.className = 'row-meta';
-      var metricScore = currentMetricScore(m);
-      meta.textContent = metricScore !== -Infinity
-        ? (t('score') + ' ' + metricScore.toFixed(1))
-        : (m.priority ? t(m.priority) : '–');
-
+      updatePriorityScore(m);
+      var result=m.priorityMetrics.result;
+      meta.textContent=result.active_score===null?(result.active_andon||'–'):(result.active_mode==='VTS_DRAFT'?'VTS* ':'BTS ')+result.active_score+' · '+result.active_andon;
+      if(result.active_andon)meta.dataset.andon=result.active_andon;
+      meta.title=lang==='de'?'VTS* = lokaler Entwurf':'VTS* = local draft';
       var kill = document.createElement('button');
       kill.className = 'kill';
       kill.setAttribute('aria-label', 'delete');
@@ -945,190 +923,69 @@
     });
   }
 
-  function metricNumber(v) {
-    var n = Number(v);
-    return isFinite(n) ? n : 0;
-  }
-
-  function calculatePriorityScore(metrics) {
-    if (!metrics) return null;
-
-    var urgencyDays = metricNumber(metrics.urgencyDays);
-    var minutesSaved = metricNumber(metrics.minutesSaved);
-    var audienceSize = metricNumber(metrics.audienceSize);
-
-    var severityWeights = {
-      low: 1,
-      medium: 2,
-      high: 3,
-      critical: 4
-    };
-
-    var frequencyWeights = {
-      once: 1,
-      yearly: 2,
-      monthly: 3,
-      weekly: 4,
-      daily: 5
-    };
-
-    var severity = severityWeights[metrics.severity] || 0;
-    var frequency = frequencyWeights[metrics.creationFrequency] || 0;
-
-    if (
-      !urgencyDays &&
-      !severity &&
-      !minutesSaved &&
-      !audienceSize &&
-      !frequency
-    ) return null;
-
-    var urgencyScore = urgencyDays > 0 ? Math.max(1, 10 / urgencyDays) : 0;
-    var efficiencyScore =
-      Math.log10(1 + minutesSaved) +
-      Math.log10(1 + audienceSize);
-
-    var score =
-      urgencyScore +
-      (severity * 2) +
-      efficiencyScore +
-      frequency;
-
-    return Math.round(score * 10) / 10;
-  }
-
   function updatePriorityScore(m) {
     if (!m || !m.priorityMetrics) return;
-    m.priorityMetrics.score = calculatePriorityScore(m.priorityMetrics);
+    m.priorityMetrics.result = trimTpsEvaluate(m.priorityMetrics);
+    m.priorityMetrics.score = m.priorityMetrics.result.active_score;
   }
-
-  function renderPriority() {
+  function renderPriority(focusField) {
     el.priority.innerHTML = '';
-    var m = current();
-
-    var metrics = m ? m.priorityMetrics : null;
-
-    function addGroup(titleKey) {
-      var title = document.createElement('div');
-      title.className = 'score-group-title';
-      title.textContent = t(titleKey);
-      el.priority.appendChild(title);
+    var m=current(), de=lang==='de';
+    var tr=function(en,ger){return de?ger:en;};
+    if(!m){el.priority.textContent=t('noSel');return;}
+    var x=m.priorityMetrics;
+    updatePriorityScore(m);
+    var res=x.result;
+    function block(tag,cls,text,parent){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;(parent||el.priority).appendChild(e);return e;}
+    function change(field,value,control){
+      var focused=root && root.activeElement===control;
+      var expanded=el.priority.querySelector('details');
+      if(expanded)x.expanded=expanded.open;
+      if((field==='reachBand'||field==='reachPeople') && x[field]!==value){x.exactDelayMinutes=null;x.readerShare=null;x.evidence=null;}
+      x[field]=value;
+      if(field==='reachBand')x.reachPeople=null;
+      if(field==='reachPeople' && value!==null)x.reachBand=trimTpsReach(value,TRIM_TPS_CONFIG.reachScale);
+      updatePriorityScore(m);renderList();renderPriority(focused?field:null);
     }
-
-    function addSelect(labelKey, field, choices) {
-      var row = document.createElement('div');
-      row.className = 'score-field';
-
-      var label = document.createElement('label');
-      label.textContent = t(labelKey);
-
-      var select = document.createElement('select');
-      select.disabled = !m;
-
-      var empty = document.createElement('option');
-      empty.value = '';
-      empty.textContent = '–';
-      select.appendChild(empty);
-
-      choices.forEach(function (choice) {
-        var opt = document.createElement('option');
-        opt.value = choice.value;
-        opt.textContent = choice.label;
-        select.appendChild(opt);
-      });
-
-      if (m && metrics && metrics[field] != null) {
-        select.value = String(metrics[field]);
-      }
-
-      select.onchange = function () {
-        var c = current();
-        if (!c) return;
-        c.priorityMetrics[field] = select.value || null;
-        updatePriorityScore(c);
-        renderAll();
-      };
-
-      row.appendChild(label);
-      row.appendChild(select);
-      el.priority.appendChild(row);
+    function field(parent,field,label,question,choices,numberOptions,anchors){
+      var row=block('div','score-field tps-field',null,parent);
+      var lab=block('label','',label,row);lab.htmlFor='trim-tps-'+field;lab.title=question;
+      var ctl=block(choices?'select':'input','',null,row);ctl.id=lab.htmlFor;ctl.dataset.tpsField=field;ctl.title=question;
+      if(choices){var blank=block('option','','–',ctl);blank.value='';choices.forEach(function(s,i){var opt=block('option','',(i+1)+' – '+s,ctl);opt.value=String(i+1);if(anchors)opt.title=anchors[i];});}
+      else {ctl.type=numberOptions?'number':'text';if(numberOptions){ctl.min=String(numberOptions.min);ctl.step=String(numberOptions.step);if(numberOptions.max!==undefined)ctl.max=String(numberOptions.max);}else ctl.maxLength=2000;}
+      ctl.value=x[field]==null?'':String(x[field]);
+      ctl.onchange=function(){if(!ctl.checkValidity()){ctl.reportValidity();return;}var val=ctl.value===''?null:choices||numberOptions?Number(ctl.value):ctl.value;if(numberOptions && numberOptions.step===1 && val!==null&&!Number.isSafeInteger(val)){ctl.reportValidity();return;}change(field,val,ctl);};
+      if(anchors&&trimTpsBand(x[field]))block('small','tps-anchor',anchors[x[field]-1],row);
     }
-
-    function addNumber(labelKey, field, min, step) {
-      var row = document.createElement('div');
-      row.className = 'score-field';
-
-      var label = document.createElement('label');
-      label.textContent = t(labelKey);
-
-      var input = document.createElement('input');
-      input.type = 'number';
-      input.min = min;
-      input.step = step;
-      input.disabled = !m;
-
-      if (m && metrics && metrics[field] != null) {
-        input.value = metrics[field];
-      }
-
-      input.onchange = function () {
-        var c = current();
-        if (!c) return;
-        c.priorityMetrics[field] =
-          input.value === '' ? null : Number(input.value);
-        updatePriorityScore(c);
-        renderAll();
-      };
-
-      row.appendChild(label);
-      row.appendChild(input);
-      el.priority.appendChild(row);
+    function badge(parent,label,r){var p=block('div','tps-badge',null,parent);p.setAttribute('role','status');if(r){p.dataset.andon=r.andon;p.textContent=label+' '+r.score+' / 100 · '+r.andon+' · '+r.classification+' · '+(r.deadline_business_days===null?tr('Backlog','Backlog'):r.deadline_business_days+' '+tr('business days','Arbeitstage'));}else p.textContent=label+' – · '+tr('Select all required fields','Pflichtfelder wählen');}
+    block('div','score-group-title','1 · Base Trim Score (BTS)');
+    field(el.priority,'severity',tr('Severity','Schweregrad'),tr('How bad could the outcome realistically get?','Wie schwerwiegend könnte die Folge realistischerweise sein?'),de?['Trivial','Gering','Moderat','Schwerwiegend','Kritisch']:['Trivial','Minor','Moderate','Major','Critical'],null,de?['Ärgernis, keine Nacharbeit','Nacharbeit im eigenen Team','Teamübergreifende Nacharbeit oder verzögerter Entscheid','Rechtliches, finanzielles oder Reputationsrisiko','Schwerer Schaden, Regelverstoss oder grosser Verlust']:['Annoyance, no rework','Rework within my team','Cross-team rework or delayed decision','Legal, financial or reputational exposure','Serious harm, regulatory breach or large loss']);
+    field(el.priority,'urgency',tr('Urgency','Dringlichkeit'),tr('When could that happen?','Wann könnte das eintreten?'),de?['1 Jahr+','Monate','Wochen','Tage','Jetzt / heute']:['1 Year+','Months','Weeks','Days','Now / today']);
+    field(el.priority,'delay',tr('Delay per use','Zeitverlust pro Nutzung'),tr('How much time does this information cost you each use?','Wie viel Zeit kostet diese Information pro Nutzung?'),['< ¼ h','< ½ h','< 1 h','< 2 h','2+ h']);
+    badge(el.priority,'BTS',res.bts);
+    if(x.severity===5 || res.active_andon==='RED')block('p','tps-alert',tr('Escalates immediately — VTS and second reviewer required. No automatic notification.','Sofort eskalieren – VTS und zweite prüfende Person erforderlich. Keine automatische Meldung.'));
+    else if(res.bts&&res.bts.andon==='AMBER')block('p','tps-note',tr('VTS at weekly triage; fix within 5 business days.','VTS bei wöchentlicher Triage; innert 5 Arbeitstagen beheben.'));
+    else if(res.bts)block('p','tps-note',tr('Backlog; VTS when ≥3 independent flaggers. Recurrence not tracked locally.','Backlog; VTS ab 3 unabhängigen Meldenden. Wiederholungen werden lokal nicht erfasst.'));
+    if(res.bts_due_date)block('small','tps-note',tr('BTS due date (weekends only): ','BTS-Frist (nur Wochenenden ausgeschlossen): ')+res.bts_due_date);
+    var details=block('details','tps-details');details.open=!!x.expanded || res.active_andon==='RED';
+    block('summary','',tr('2 · VTS draft (optional)','2 · VTS-Entwurf (optional)'),details);
+    details.ontoggle=function(){x.expanded=details.open;};
+    field(details,'effort',tr('Effort to fix','Behebungsaufwand'),tr('How many person-hours are needed to fix this flag?','Wie viele Personenstunden braucht die Behebung?'),['30+ h','< 30 h','< 15 h','< 5 h','< 1 h']);
+    field(details,'reachBand',tr('Reach','Reichweite')+' ('+TRIM_TPS_CONFIG.reachScale+')',tr('How many people use this information?','Wie viele Personen nutzen diese Information?'),TRIM_TPS_CONFIG.reachScale==='Enterprise'?['1–9','10–99','100–999','1,000–9,999','10,000+']:['1','2–19','20–49','50–99','100+']);
+    field(details,'frequency',tr('Frequency','Nutzungshäufigkeit'),tr('How often is this information used?','Wie häufig wird diese Information genutzt?'),de?['Einmalig','Quartalsweise oder seltener','Monatlich','Wöchentlich','Täglich']:['Once','Quarterly or less','Monthly','Weekly','Daily']);
+    field(details,'reachPeople',tr('Exact reach (optional)','Genaue Reichweite (optional)'),tr('Actual audience size; determines the Reach band.','Tatsächliche Zielgruppengrösse; bestimmt das Reach-Band.'),null,{min:1,step:1});
+    if(res.high_reach){
+      field(details,'exactDelayMinutes',tr('Exact delay (min)','Genauer Zeitverlust (Min.)'),tr('Actual minutes saved per reader and use.','Tatsächlich eingesparte Minuten pro lesende Person und Nutzung.'),null,{min:0,step:'any'});
+      field(details,'readerShare',tr('Actual readers (%)','Tatsächliche Lesende (%)'),tr('Share of recipients who use the information.','Anteil der Empfänger, welche die Information nutzen.'),null,{min:0,max:100,step:'any'});
+      field(details,'evidence',tr('Evidence note','Nachweis (Notiz)'),tr('Describe the source of the estimate; not a verified attachment.','Quelle der Schätzung beschreiben; kein verifizierter Anhang.'),null,null);
+      if(!res.high_reach_inputs_complete)block('p','tps-alert',tr('High reach: exact audience, delay, reader share and evidence required for time estimate.','Hohe Reichweite: genaue Zielgrösse, Zeitverlust, Leseranteil und Nachweis für Zeitschätzung erforderlich.'),details);
     }
-
-    addGroup('criticality');
-
-    addNumber('urgencyDays', 'urgencyDays', '1', '1');
-
-    addSelect('severity', 'severity', [
-      { value: 'low', label: t('low') },
-      { value: 'medium', label: t('medium') },
-      { value: 'high', label: t('high') },
-      { value: 'critical', label: t('critical') }
-    ]);
-
-    addGroup('efficiency');
-
-    addNumber('minutesSaved', 'minutesSaved', '0', '1');
-    addNumber('audienceSize', 'audienceSize', '0', '1');
-
-    addGroup('cadence');
-
-    addSelect('creationFrequency', 'creationFrequency', [
-      { value: 'once', label: t('once') },
-      { value: 'yearly', label: t('yearly') },
-      { value: 'monthly', label: t('monthly') },
-      { value: 'weekly', label: t('weekly') },
-      { value: 'daily', label: t('daily') }
-    ]);
-
-    var scoreBox = document.createElement('div');
-    scoreBox.className = 'score-result';
-
-    var scoreLabel = document.createElement('span');
-    scoreLabel.textContent = t('score') + ':';
-
-    var scoreValue = document.createElement('strong');
-    scoreValue.textContent =
-      m && metrics && metrics.score != null
-        ? metrics.score.toFixed(1)
-        : '–';
-
-    scoreBox.appendChild(scoreLabel);
-    scoreBox.appendChild(scoreValue);
-
-    el.priority.appendChild(scoreBox);
+    badge(details,'VTS '+tr('draft','Entwurf'),res.vts_draft);
+    if(res.vts_draft)block('p','tps-note',tr('Local draft only. No cohort review or approved downgrade.','Nur lokaler Entwurf. Keine Gruppenbewertung oder genehmigte Herabstufung.'),details);
+    if(res.gross_hours_per_year_estimate!==null)block('p','tps-note',tr('Estimated gross hours/year: ','Geschätzte Bruttostunden/Jahr: ')+res.gross_hours_per_year_estimate.toLocaleString(de?'de-CH':'en-GB',{maximumFractionDigits:1}),details);
+    if(res.second_review_required)block('p','tps-alert',tr('Second review required for >10,000 h/year. Estimate is not a KPI.','Zweitprüfung bei >10’000 h/Jahr erforderlich. Schätzung ist kein KPI.'),details);
+    if(focusField){var next=el.priority.querySelector('[data-tps-field="'+focusField+'"]');if(next)next.focus({preventScroll:true});}
   }
-
   function renderSelection() {
     var m = current();
     if (!m) {
@@ -1159,7 +1016,7 @@
     if (!S.open) return;
     var path = e.composedPath ? e.composedPath() : [];
     var inField = path.some(function (n) {
-      return n && n.tagName && (n.tagName === 'INPUT' || n.tagName === 'TEXTAREA');
+      return n && n.tagName && (n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.tagName === 'OPTION' || n.tagName === 'SUMMARY');
     });
 
     if (e.key === 'Escape') {
@@ -1255,13 +1112,16 @@
             important: r5(m.priorityPosition.important),
             urgent: r5(m.priorityPosition.urgent)
           } : null,
-          priority_metrics: m.priorityMetrics ? {
-            urgency_days: m.priorityMetrics.urgencyDays,
-            severity: m.priorityMetrics.severity,
-            minutes_saved: m.priorityMetrics.minutesSaved,
-            audience_size: m.priorityMetrics.audienceSize,
-            creation_frequency: m.priorityMetrics.creationFrequency,
-            score: m.priorityMetrics.score
+          // Old 0.75c metrics were a different model; never reuse them as TPS.
+          priority_metrics: null,
+          tps: m.priorityMetrics ? {
+            inputs: {severity:m.priorityMetrics.severity,urgency:m.priorityMetrics.urgency,
+              delay:m.priorityMetrics.delay,effort:m.priorityMetrics.effort,
+              reach_band:m.priorityMetrics.reachBand,reach_people:m.priorityMetrics.reachPeople,
+              frequency:m.priorityMetrics.frequency,exact_delay_minutes:m.priorityMetrics.exactDelayMinutes,
+              reader_share_percent:m.priorityMetrics.readerShare,evidence_note:m.priorityMetrics.evidence,
+              raised_at:m.priorityMetrics.raisedAt},
+            result:m.priorityMetrics.result
           } : null,
           attribute_string: attributeString(m),
           comment: m.note || null,

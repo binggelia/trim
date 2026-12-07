@@ -1,8 +1,23 @@
-# Trim Browser Extension – v0.75c
+# Trim Browser Extension – v0.80c
+
+### Current release: TPS v1.0 local pilot
+
+The 0.80c release uses the locked 3 Dec 2026 workbook specification. Keyboard-friendly dropdowns replace the old experimental score. BTS is calculated from Severity, Urgency and Delay; VTS draft additionally needs Effort, Reach and Frequency. Risk = (S+U)/2; Efficiency = D (BTS) or (D+R+F)/3 (VTS); TPS = round(25 × (0.65 × Risk + 0.35 × Efficiency − 1)). Effort is not part of TPS. Severity 1–3 is Waste; 4–5 is Defect. Red: S=5 or TPS≥80 and S≥4; Amber: S=4 or TPS≥61; otherwise Green. All scores are rounded before classification. The dropdowns have five bands from the workbook. Severity anchors and question tooltips are included.
+
+The default Reach scale is Team. Enterprise can be configured at deployment in `TRIM_TPS_CONFIG.reachScale` in `src/model.js`; this is not a per-user toggle. Optional exact reach determines the band. At reach ≥1,000 the local gross time estimate requires exact audience, delay, reader share and an evidence note. >10,000 h/year is marked as requiring a second review, not verified. Evidence attachments are not implemented. The gross hours estimate is NOT the Time Gained KPI. The high-reach extension is a local pilot, not an approved production workflow.
+
+My Flags uses Red/Amber/Green order; within Red/Amber the preview ranks by TPS / estimated effort (default 10 h without VTS); Green ranks by gross hours / estimated effort when available, otherwise by BTS. The VTS is an unreviewed draft; its lower colour never downgrades BTS. BTS due date is calculated from local flag creation (weekends excluded, no public holidays). Red 2 business days, Amber 5, Green backlog. No automated sending, escalation, recurrence detection, cohort median, reviewer identity/approval, deadline restart on approved upgrade, operational flag register, status changes, audit trail, or KPI dashboard is implemented in this release. The existing 10-session storage limit remains. Feedback and existing classification/help stay local and unchanged.
+
+JSON preserves session and popup schema identifiers; new `tps` object includes raw inputs, model/version, settings and separate BTS/VTS draft results. `priority_metrics` is null for new flags to avoid misinterpreting the old experimental scale. Saved 0.75c exports are not migrated. Old release notes below are historical.
+
+Run `node tests/test-tps.js` for all 125 BTS and 3,125 VTS combinations, 13 workbook cases (cached BEFORE results) and boundary/Reach/deadline tests. Browser acceptance testing remains required.
+
+---
+
 
 ## lean.clarus.news · Andreas Binggeli & Ron Hyams · September 2026
 
-Screenshot capture with **multiple alphabetic flags on one image**. Each flag is classified with a complete **Wasteful → Lean Information attribute pair**, one or more **Improvement Suggestions**, an optional comment and, in v0.74c, an experimental priority score based on **Criticality**, **Efficiency** and **Cadence**.
+Screenshot capture with **multiple alphabetic flags on one image**. Each flag is classified with a complete **Wasteful → Lean Information attribute pair**, one or more **Improvement Suggestions**, an optional comment and the **Trim Priority Score** (BTS / VTS draft).
 
 Single-screen cockpit, no backend, no OCR. Everything remains local in the browser.
 
@@ -150,7 +165,7 @@ trim/
 
 ## Install in Chrome / Edge / Brave
 
-1. Download or clone the `0.75c` branch.
+1. Download or clone the `0.80c` branch.
 2. Open `chrome://extensions`.
 3. Enable **Developer mode**.
 4. Remove/disable an older unpacked Trim version, or click **Reload** after replacing its files.

@@ -1,5 +1,5 @@
 // ============================================================
-// Trim v0.75c – Popup
+// Trim v0.80c – Popup
 // Lists locally stored sessions. External file because Manifest V3
 // blocks inline scripts on extension pages.
 // ============================================================
@@ -84,7 +84,8 @@
         var suggestions = Array.isArray(m.improvement_suggestions)
           ? m.improvement_suggestions
           : (Array.isArray(m.solutions) ? m.solutions : (m.solution ? [m.solution] : []));
-        var prio = m.priority ? (' [' + m.priority + ']') : '';
+        var result=m.tps && m.tps.result;
+        var prio=result && result.active_score!==null ? (' [' + (result.active_mode==='VTS_DRAFT'?'VTS* ':'BTS ') + result.active_score + ' ' + result.active_andon + ']') : (m.priority ? (' [' + m.priority + ']') : '');
         var sp = document.createElement('span');
         sp.className = 'tag';
         if (p) { sp.style.borderColor = p.color; sp.style.borderStyle = p.style; }
